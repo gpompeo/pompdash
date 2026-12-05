@@ -92,7 +92,7 @@ tasks:               # replaces `recurring`
       kind: daily | weekdays | interval | monthly_day | monthly_nth | once
       days: [0, 1, 2, 3, 4]      # weekdays: Monday = 0
       every: 3                   # interval: every N days
-      start: 2026-01-05          # interval and rotation anchor
+      start: 2026-01-05          # interval and rotation anchor; the editor writes it from the Start day
       day: 15                    # monthly_day
       nth: 1 | 2 | 3 | 4 | -1    # monthly_nth, -1 is the last
       weekday: 4                 # monthly_nth
@@ -100,6 +100,9 @@ tasks:               # replaces `recurring`
     assignment:
       mode: fixed | rotate | anyone | everyone
       people: [<person id>, ...]
+    start: 2026-01-05            # optional, first day it may be due; else `created`
+    end: 2026-12-18              # optional, last day it is due; not used by `once`
+    created: 2026-01-01          # recorded by the settings page
 ```
 
 `recurring` is not read: `with_defaults` raises `ConfigError` for it and nothing is written (see

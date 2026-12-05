@@ -7,15 +7,19 @@ here reads a clock or does arithmetic on instants.
 A task's `recurrence` holds a `kind` and the fields that kind uses (see doc/prd-household-modules.md
 section 4.1). The occurrence index counts occurrences, never days of the year: it is the number of
 occurrences in the half-open span from the anchor up to the day. The anchor is `recurrence.start`
-when set, otherwise a fixed date, so an index never depends on the year boundary.
+when set (the task editor writes it for "every few days" tasks, from the Start day), otherwise a
+fixed date, so an index never depends on the year boundary.
 
 A task also has an effective start, `start` else `created` (both on the task, not the recurrence),
 and is never due before it. That boundary only filters days: it never moves the anchor, so rotation
 and interval cadence are the same with or without it.
+
+A repeating task may also have an `end` (on the task), the last day it is due. It filters days in
+the same way. A `once` task has a single day already, so no `end` applies to it.
 """
 
 import calendar
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 KINDS = ("daily", "weekdays", "interval", "monthly_day", "monthly_nth", "once")
 
@@ -24,7 +28,9 @@ EPOCH = date(2000, 1, 1)
 
 
 def _as_date(value) -> date | None:
-    """A date from a `date` or an ISO string (YAML gives either); None when it is neither."""
+    """A date from a `date`, a timestamp or an ISO string (YAML gives any); else None."""
+    if isinstance(value, datetime):
+        return value.date()
     if isinstance(value, date):
         return value
     if isinstance(value, str):
@@ -79,12 +85,48 @@ def effective_start(task: dict) -> date | None:
     return _as_date(task.get("start")) or _as_date(task.get("created"))
 
 
+def _rule(task: dict) -> dict:
+    """The task's recurrence; empty when it is missing or not a mapping."""
+    rec = task.get("recurrence")
+    return rec if isinstance(rec, dict) else {}
+
+
+def first_day(task: dict) -> date | None:
+    """The first day the task could be due: its effective start, or for an interval the first day
+    on its cadence from then. None for an interval whose next day is beyond the calendar.
+    """
+    first, rec = effective_start(task), _rule(task)
+    anchor = _as_date(rec.get("start")) if rec.get("kind") == "interval" else None
+    if anchor is None:
+        return first
+    if first is None or first <= anchor:
+        return anchor
+    every = _every(rec)
+    try:
+        return anchor + timedelta(days=((first - anchor).days + every - 1) // every * every)
+    except OverflowError:
+        return None
+
+
+def effective_end(task: dict) -> date | None:
+    """The last day the task may be due, or None when it does not end.
+
+    None too for a `once` task, and for an unreadable `end`, so a bad value never hides a task.
+    """
+    if _rule(task).get("kind") == "once":
+        return None
+    return _as_date(task.get("end"))
+
+
 def occurs_on(task: dict, day: date) -> bool:
     """Whether the task is due on `day`. A malformed rule never occurs."""
     first = effective_start(task)
     if first is not None and day < first:
         return False
-    rec = task.get("recurrence") or {}
+    last = effective_end(task)
+    if last is not None and day > last:
+        return False
+    rec = _rule(task)
     kind = rec.get("kind")
     if kind == "daily":
         return True
