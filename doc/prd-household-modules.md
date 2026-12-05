@@ -100,6 +100,9 @@ tasks:               # replaces `recurring`
     assignment:
       mode: fixed | rotate | anyone | everyone
       people: [<person id>, ...]
+    start: 2026-01-05            # optional, first day it may be due; else `created`
+    end: 2026-12-18              # optional, last day it is due; not used by `once`
+    created: 2026-01-01          # recorded by the settings page
 ```
 
 `recurring` is not read: `with_defaults` raises `ConfigError` for it and nothing is written (see

@@ -54,10 +54,16 @@
 {% endfor %}
 <div class="subfield start">
     <label for="f-task-start">Start day (optional)</label>
-    <input type="date" id="f-task-start" name="task_start" value="{{ item.start }}" aria-describedby="hint-start">
+    <input type="date" id="f-task-start" name="task_start" value="{{ item.start }}" aria-describedby="hint-start{{ ' error-task_start' if problems.get('task_start') }}"{% if problems.get('task_start') %} aria-invalid="true"{% endif %}>
 </div>
 {% if problems.get('task_start') %}<div class="field-error" id="error-task_start">{{ problems['task_start'] }}</div>{% endif %}
 <div class="hint" id="hint-start">Leave it empty and the task starts the day it was added. Choose an earlier day to fill in the past, or a later one to hold it back. Nothing already ticked is lost.</div>
+<div class="subfield start">
+    <label for="f-task-end">End day (optional)</label>
+    <input type="date" id="f-task-end" name="task_end" value="{{ item.end }}" aria-describedby="hint-end{{ ' error-task_end' if problems.get('task_end') }}"{% if problems.get('task_end') %} aria-invalid="true"{% endif %}>
+</div>
+{% if problems.get('task_end') %}<div class="field-error" id="error-task_end">{{ problems['task_end'] }}</div>{% endif %}
+<div class="hint" id="hint-end">The last day the task is due. Leave it empty and it doesn't end. An earlier day stops later days counting. Moving it later or clearing it makes the days in between due again, so to start up again after a gap, add a new task. Tasks set to Once don't use it.</div>
 <div class="hint" id="hint-recurrence">Weekdays and Weekends are shortcuts for Monday to Friday and Saturday and Sunday. A day number the month lacks, like the 31st, falls on the month's last day.</div>
 
 {% elif kind == 'assignment' %}

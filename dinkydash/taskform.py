@@ -7,7 +7,7 @@ every one at once.
 
 from datetime import date
 
-from .recurrence import KINDS
+from .recurrence import KINDS, effective_end
 
 WEEKDAYS = [0, 1, 2, 3, 4]
 WEEKEND = [5, 6]
@@ -129,21 +129,47 @@ def draft_state(form, today):
     return state
 
 
+def _day_from_form(form, field, existing, label):
+    """An optional day box. A blank box clears the day; a form without the box keeps it."""
+    if field not in form:
+        return existing, {}
+    raw = form.get(field, "").strip()
+    if not raw:
+        return "", {}
+    day = _iso(raw)
+    if day is None:
+        return raw, {field: f"The {label} should look like 2026-03-15, or leave it empty."}
+    return day, {}
+
+
 def start_from_form(form, today, existing):
     """The task's explicit start for a posted form, with the problem that stops it being stored.
 
     A blank box clears it, so the creation day applies. A form with no start box leaves the stored
     start alone.
     """
-    if "task_start" not in form:
-        return existing, {}
-    raw = form.get("task_start", "").strip()
-    if not raw:
-        return "", {}
-    start = _iso(raw)
-    if start is None:
-        return raw, {"task_start": "The start day should look like 2026-03-15, or leave it empty."}
-    return start, {}
+    return _day_from_form(form, "task_start", existing, "start day")
+
+
+def end_from_form(form, kind, existing):
+    """The task's end day for a posted form, with the problem that stops it being stored.
+
+    `kind` is the recurrence kind the task will have. A `once` task takes no end day, so nothing
+    in the box is checked; it is still returned, for a refused form to redisplay.
+    """
+    if kind == "once":
+        return form.get("task_end", existing), {}
+    return _day_from_form(form, "task_end", existing, "end day")
+
+
+def end_problem(end, first):
+    """An end day before the effective start would leave no day the task could be due."""
+    last = _iso(end or "")
+    if last and first and last < first:
+        words = date.fromisoformat(first).strftime("%-d %B %Y")
+        return {"task_end": f"That day is before the task starts on {words}. Choose a later "
+                            "day, or leave it empty."}
+    return {}
 
 
 def effective_start(start, created):
@@ -162,6 +188,12 @@ def once_problem(rec, first):
 def _ordinal(n):
     suffix = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return f"{n}{suffix}"
+
+
+def ended_on(task, today):
+    """The end day of a task that has finished, or None while it can still come up."""
+    last = effective_end(task)
+    return last if last and last < today else None
 
 
 def describe(rec, today):

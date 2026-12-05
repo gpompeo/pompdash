@@ -219,10 +219,13 @@ def task_form(config, task):
     chosen = [i for i in people if i in by_id]
     assignment_mode = (task.get("assignment") or {}).get("mode")
     today = config_module.today_for(config)
+    ended = taskform.ended_on(task, today)
     return {"id": task.get("id"), "title": task.get("title", ""), "emoji": task.get("emoji", ""),
             "choices": chosen, "names": [by_id[i] for i in chosen],
             "rec": taskform.recurrence_state(task.get("recurrence"), today),
             "start": taskform._iso(task.get("start") or "") or "",
+            "end": taskform._iso(task.get("end") or "") or "",
+            "ended": ended.strftime("%-d %B") if ended else "",
             "created": task.get("created") or "",
             "when": taskform.describe(task.get("recurrence"), today),
             "mode": assignment_mode if assignment_mode in taskform.MODES else taskform.ROTATE}
@@ -248,10 +251,12 @@ def task_from_form(config, existing, submitted):
     assignment["people"] = known_person_ids(config, submitted.get("choices"))
     task.update({"title": submitted["title"], "emoji": submitted.get("emoji", ""),
                  "recurrence": submitted["recurrence"], "assignment": assignment})
-    if submitted.get("start"):
-        task["start"] = submitted["start"]
-    else:
-        task.pop("start", None)
+    once = taskform.recurrence_state(task["recurrence"], config_module.today_for(config))["kind"] == "once"
+    for key in ("start", "end"):
+        if submitted.get(key) and not (key == "end" and once):
+            task[key] = submitted[key]
+        else:
+            task.pop(key, None)
     if not existing and submitted.get("created"):
         task["created"] = submitted["created"]
     return task
@@ -265,7 +270,15 @@ def read_rules(form, submitted, item, stored, today):
     """
     stored_start = (stored or {}).get("start") or ""
     submitted["start"], problems = taskform.start_from_form(form, today, stored_start)
+    stored_kind = taskform.recurrence_state((stored or {}).get("recurrence"), today)["kind"]
+    kind = form.get("rec_kind", stored_kind)
+    submitted["end"], end_problems = taskform.end_from_form(form, kind,
+                                                            (stored or {}).get("end") or "")
+    problems.update(end_problems)
     submitted["created"] = (stored or {}).get("created") or (today.isoformat() if stored is None else "")
+    first = taskform.effective_start(submitted["start"], submitted["created"])
+    if not problems and kind != "once":
+        problems.update(taskform.end_problem(submitted["end"], first))
     if "rec_kind" not in form:
         stored = stored or {}
         submitted["recurrence"] = stored.get("recurrence") or {"kind": "daily"}
@@ -276,7 +289,6 @@ def read_rules(form, submitted, item, stored, today):
     submitted["recurrence"], rule_problems = taskform.recurrence_from_form(form, today)
     problems.update(rule_problems)
     if not rule_problems and "task_start" not in problems:
-        first = taskform.effective_start(submitted["start"], submitted["created"])
         problems.update(taskform.once_problem(submitted["recurrence"], first))
     assignment_mode = form.get("mode", "")
     if assignment_mode not in taskform.MODES:
@@ -402,7 +414,8 @@ def home():
         "tasks_unassigned": sum(
             1 for c in tasks
             if (c.get("assignment") or {}).get("mode") in taskform.NAMED_MODES
-            and not task_form(config, c)["choices"]),
+            and not task_form(config, c)["choices"]
+            and not task_form(config, c)["ended"]),
     }
 
     # Show the checklist until setup and the first dashboard are complete.
