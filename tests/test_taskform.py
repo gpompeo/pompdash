@@ -30,14 +30,13 @@ class TestRecurrence:
             "kind": "weekdays", "days": [1, 4]}
         assert "rec_days" in read(rec_kind="days")[1]
 
-    def test_every_n_days_starts_today_when_blank(self):
-        assert read(rec_kind="interval", rec_every="3", rec_start="")[0] == {
+    def test_every_n_days_counts_from_the_day_given(self):
+        assert read(rec_kind="interval", rec_every="3")[0] == {
             "kind": "interval", "every": 3, "start": "2026-03-04"}
 
     def test_every_n_days_refuses_nonsense(self):
         for bad in ("0", "-2", "x", "", "400"):
             assert "rec_every" in read(rec_kind="interval", rec_every=bad)[1]
-        assert "rec_start" in read(rec_kind="interval", rec_every="2", rec_start="soon")[1]
 
     def test_monthly_on_a_day_number(self):
         assert read(rec_kind="monthly_day", rec_day="31")[0] == {"kind": "monthly_day", "day": 31}
@@ -70,11 +69,12 @@ class TestStateForTheForm:
                     {"kind": "monthly_day", "day": 15}, {"kind": "monthly_nth", "nth": 2, "weekday": 0},
                     {"kind": "once", "date": "2026-12-24"}, {"kind": "weekdays", "days": [0, 2]}):
             state = taskform.recurrence_state(rec, TODAY)
+            anchor = rec.get("start", TODAY)
             posted = {"rec_kind": state["kind"], "rec_days": [str(d) for d in state["days"]],
-                      "rec_every": str(state["every"]), "rec_start": state["start"],
+                      "rec_every": str(state["every"]), 
                       "rec_day": str(state["day"]), "rec_nth": str(state["nth"]),
                       "rec_weekday": str(state["weekday"]), "rec_date": state["date"]}
-            assert read(**posted) == (rec, {})
+            assert taskform.recurrence_from_form(MultiDict(posted), anchor) == (rec, {})
 
     def test_a_missing_or_malformed_rule_shows_every_day(self):
         assert taskform.recurrence_state(None, TODAY)["kind"] == "daily"

@@ -7,7 +7,7 @@ every one at once.
 
 from datetime import date
 
-from .recurrence import KINDS, effective_end
+from .recurrence import KINDS, effective_end, first_day
 
 WEEKDAYS = [0, 1, 2, 3, 4]
 WEEKEND = [5, 6]
@@ -61,7 +61,6 @@ def recurrence_state(rec, today):
         "kind": kind,
         "days": days,
         "every": every if isinstance(every, int) and 1 <= every <= MAX_EVERY else 2,
-        "start": _iso(rec.get("start") or "") or today.isoformat(),
         "day": day if isinstance(day, int) and 1 <= day <= 31 else 1,
         "nth": nth if nth in (1, 2, 3, 4, -1) else 1,
         "weekday": weekday if isinstance(weekday, int) and 0 <= weekday <= 6 else 0,
@@ -69,8 +68,11 @@ def recurrence_state(rec, today):
     }
 
 
-def recurrence_from_form(form, today):
-    """The rule a posted form describes, with the problems that stop it being stored."""
+def recurrence_from_form(form, anchor):
+    """The rule a posted form describes, with the problems that stop it being stored.
+
+    `anchor` is the day an "every few days" rule counts from (`interval_anchor`).
+    """
     kind = form.get("rec_kind", "")
     if kind == "daily":
         return {"kind": "daily"}, {}
@@ -87,11 +89,7 @@ def recurrence_from_form(form, today):
         every = _int(form.get("rec_every", ""))
         if every is None or not 1 <= every <= MAX_EVERY:
             return {}, {"rec_every": f"Choose a number of days from 1 to {MAX_EVERY}."}
-        raw = form.get("rec_start", "").strip()
-        start = _iso(raw) if raw else today.isoformat()
-        if start is None:
-            return {}, {"rec_start": "The first day should look like 2026-03-15."}
-        return {"kind": "interval", "every": every, "start": start}, {}
+        return {"kind": "interval", "every": every, "start": str(anchor)}, {}
     if kind == "monthly_day":
         day = _int(form.get("rec_day", ""))
         if day is None or not 1 <= day <= 31:
@@ -118,8 +116,7 @@ def draft_state(form, today):
     kind = form.get("rec_kind", "")
     state["kind"] = kind if kind in dict(RECURRENCE_CHOICES) else "daily"
     state["days"] = sorted({d for d in map(_int, form.getlist("rec_days")) if d is not None and 0 <= d <= 6})
-    for name, key in (("every", "rec_every"), ("start", "rec_start"), ("day", "rec_day"),
-                      ("date", "rec_date")):
+    for name, key in (("every", "rec_every"), ("day", "rec_day"), ("date", "rec_date")):
         if key in form:
             state[name] = form.get(key, "").strip()
     for name, key in (("nth", "rec_nth"), ("weekday", "rec_weekday")):
@@ -151,6 +148,35 @@ def start_from_form(form, today, existing):
     return _day_from_form(form, "task_start", existing, "start day")
 
 
+def start_box(task):
+    """What the Start day box shows for a stored task.
+
+    That is its explicit start, except for an "every few days" task whose cadence first comes up on
+    another day than its effective start: the box then shows that day, the one that matters.
+    """
+    first = first_day(task)
+    if first is not None and first.isoformat() != effective_start(task.get("start"), task.get("created")):
+        return first.isoformat()
+    return _iso(task.get("start") or "") or ""
+
+
+def interval_anchor(form, stored, start, created, today):
+    """The day an "every few days" rule counts from, for a posted form.
+
+    A stored interval keeps its own while neither the interval nor the Start day box is changed, so
+    saving a task never moves its days or turns. Otherwise it counts from the Start day, else the
+    creation day, else today.
+    """
+    stored = stored or {}
+    rec = stored.get("recurrence")
+    if (isinstance(rec, dict) and rec.get("kind") == "interval" and _iso(rec.get("start") or "")
+            and _int(form.get("rec_every", "")) == rec.get("every")
+            and ("task_start" not in form
+                 or form.get("task_start", "").strip() == start_box(stored))):
+        return _iso(rec["start"])
+    return effective_start(start, created) or today.isoformat()
+
+
 def end_from_form(form, kind, existing):
     """The task's end day for a posted form, with the problem that stops it being stored.
 
@@ -162,11 +188,11 @@ def end_from_form(form, kind, existing):
     return _day_from_form(form, "task_end", existing, "end day")
 
 
-def end_problem(end, first):
-    """An end day before the effective start would leave no day the task could be due."""
-    last = _iso(end or "")
-    if last and first and last < first:
-        words = date.fromisoformat(first).strftime("%-d %B %Y")
+def end_problem(end, task):
+    """An end day before the task's first day would leave no day it could be due."""
+    last, first = _iso(end or ""), first_day(task)
+    if last and first and last < first.isoformat():
+        words = first.strftime("%-d %B %Y")
         return {"task_end": f"That day is before the task starts on {words}. Choose a later "
                             "day, or leave it empty."}
     return {}

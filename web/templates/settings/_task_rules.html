@@ -19,8 +19,7 @@
         <div class="subfield">
             <label for="f-rec-every">Every</label>
             <input type="number" inputmode="numeric" min="1" max="365" id="f-rec-every" name="rec_every" value="{{ rec.every }}" class="short">
-            <span>days, starting</span>
-            <input type="date" id="f-rec-start" name="rec_start" value="{{ rec.start }}" aria-label="First day">
+            <span>days, counting from the start day</span>
         </div>
         {% elif value == 'monthly_day' %}
         <div class="subfield">
@@ -49,7 +48,7 @@
     </div>
     {% endfor %}
 </div>
-{% for key in ('rec_kind', 'rec_days', 'rec_every', 'rec_start', 'rec_day', 'rec_nth', 'rec_weekday', 'rec_date') if problems.get(key) %}
+{% for key in ('rec_kind', 'rec_days', 'rec_every', 'rec_day', 'rec_nth', 'rec_weekday', 'rec_date') if problems.get(key) %}
 <div class="field-error" id="error-{{ key }}">{{ problems[key] }}</div>
 {% endfor %}
 <div class="subfield start">
@@ -57,7 +56,7 @@
     <input type="date" id="f-task-start" name="task_start" value="{{ item.start }}" aria-describedby="hint-start{{ ' error-task_start' if problems.get('task_start') }}"{% if problems.get('task_start') %} aria-invalid="true"{% endif %}>
 </div>
 {% if problems.get('task_start') %}<div class="field-error" id="error-task_start">{{ problems['task_start'] }}</div>{% endif %}
-<div class="hint" id="hint-start">Leave it empty and the task starts the day it was added. Choose an earlier day to fill in the past, or a later one to hold it back. Nothing already ticked is lost.</div>
+<div class="hint" id="hint-start">Leave it empty and the task starts the day it was added. Choose an earlier day to fill in the past, or a later one to hold it back. Every few days counts from this day, so changing it moves which days the task falls on. Nothing already ticked is deleted.</div>
 <div class="subfield start">
     <label for="f-task-end">End day (optional)</label>
     <input type="date" id="f-task-end" name="task_end" value="{{ item.end }}" aria-describedby="hint-end{{ ' error-task_end' if problems.get('task_end') }}"{% if problems.get('task_end') %} aria-invalid="true"{% endif %}>

@@ -148,7 +148,7 @@ class TestChangingTheStartKeepsCompletions:
         assert checkin.person_for(config(back), "t1", day(5), "p1")
 
 
-class TestEditor:
+class Editor:
     @pytest.fixture
     def client(self, tmp_path, monkeypatch):
         monkeypatch.delenv(parent.PASSWORD_VARIABLE, raising=False)
@@ -172,6 +172,7 @@ class TestEditor:
         form = {"title": "Walk", "rec_kind": "daily", "mode": "anyone", **data}
         return client.post(f"/settings/tasks/{where}", data=form)
 
+class TestEditor(Editor):
     def test_a_new_task_records_the_household_creation_date(self, client):
         assert self.post(client, "new").status_code == 302
         new = next(t for i, t in self.tasks().items() if i != "old0001")
@@ -229,3 +230,80 @@ class TestEditor:
         tid = next(i for i in self.tasks() if i != "old0001")
         assert b'name="task_start"' in client.get(f"/settings/tasks/{tid}").data
         assert b'value="2099-01-01"' in client.get(f"/settings/tasks/{tid}").data
+
+
+class TestOneStartDayForIntervals(Editor):
+    """An "every few days" task counts from the Start day: there is no second date to enter."""
+
+    OLD = ("  - id: int00001\n    title: Plants\n"
+           "    recurrence: {kind: interval, every: 3, start: 2026-01-01}\n"
+           "    assignment: {mode: rotate, people: [mia00001, sam00001], offset: 0}\n"
+           "    created: 2026-01-05\n")
+
+    def interval(self, client, where="new", **data):
+        return self.post(client, where, rec_kind="interval",
+                         **{"rec_every": "3", "mode": "anyone", **data})
+
+    def old(self):
+        self.path.write_text(self.path.read_text().replace(
+            "tasks:\n", '  - {id: sam00001, name: "Sam", date_of_birth: "2015-03-15"}\n'
+            "tasks:\n") + self.OLD)
+
+    def days(self):
+        cfg = config_module.load_config(self.path)
+        t = self.tasks()["int00001"]
+        span = [date(2026, 1, 1) + timedelta(days=n) for n in range(40)]
+        return [(d, context.tasks_for({**cfg, "tasks": [t]}, d)) for d in span]
+
+    def added(self):
+        return next(t for i, t in self.tasks().items() if i != "old0001")
+
+    def test_the_editor_has_no_second_date(self, client):
+        page = client.get("/settings/tasks/new").get_data(as_text=True)
+        assert 'name="rec_start"' not in page and 'name="task_start"' in page
+
+    def test_the_cadence_counts_from_the_start_day(self, client):
+        assert self.interval(client, task_start="2099-02-01").status_code == 302
+        assert str(self.added()["recurrence"]["start"]) == "2099-02-01"
+
+    def test_with_no_start_day_it_counts_from_the_creation_day(self, client):
+        self.interval(client, task_start="")
+        new = self.added()
+        assert str(new["recurrence"]["start"]) == self.today() and "start" not in new
+
+    def test_an_older_task_shows_the_first_day_it_can_come_up(self, client):
+        self.old()
+        page = client.get("/settings/tasks/int00001").get_data(as_text=True)
+        assert 'name="task_start" value="2026-01-07"' in page
+
+    def test_saving_it_unchanged_keeps_its_days_and_turns(self, client):
+        self.old()
+        before = self.days()
+        assert self.old_save(client, task_start="2026-01-07", title="Plants").status_code == 302
+        assert self.days() == before
+        assert str(self.tasks()["int00001"]["recurrence"]["start"]) == "2026-01-01"
+
+    def test_changing_the_start_day_moves_the_cadence(self, client):
+        self.old()
+        self.old_save(client, task_start="2026-02-02")
+        assert str(self.tasks()["int00001"]["recurrence"]["start"]) == "2026-02-02"
+
+    def test_changing_the_interval_counts_from_the_day_in_the_box(self, client):
+        self.old()
+        self.old_save(client, task_start="2026-01-07", rec_every="5")
+        assert str(self.tasks()["int00001"]["recurrence"]["start"]) == "2026-01-07"
+
+    def test_an_end_before_the_first_day_it_can_come_up_is_refused(self, client):
+        self.old()
+        response = self.old_save(client, task_start="2026-01-07", task_end="2026-01-06")
+        assert response.status_code == 200 and b'id="error-task_end"' in response.data
+        assert self.old_save(client, task_start="2026-01-07",
+                             task_end="2026-01-07").status_code == 302
+
+    def test_a_new_interval_cannot_end_before_it_starts(self, client):
+        response = self.interval(client, task_start="2099-02-01", task_end="2099-01-31")
+        assert response.status_code == 200 and len(self.tasks()) == 1
+
+    def old_save(self, client, **data):
+        return self.interval(client, "int00001", mode="rotate",
+                             choices=["mia00001", "sam00001"], **data)

@@ -1262,7 +1262,7 @@ class TestTaskEditor:
         ({"rec_kind": "weekdays"}, {"kind": "weekdays", "days": [0, 1, 2, 3, 4]}),
         ({"rec_kind": "weekends"}, {"kind": "weekdays", "days": [5, 6]}),
         ({"rec_kind": "days", "rec_days": ["1", "3"]}, {"kind": "weekdays", "days": [1, 3]}),
-        ({"rec_kind": "interval", "rec_every": "3", "rec_start": "2026-01-05"},
+        ({"rec_kind": "interval", "rec_every": "3", "task_start": "2026-01-05"},
          {"kind": "interval", "every": 3, "start": "2026-01-05"}),
         ({"rec_kind": "monthly_day", "rec_day": "15"}, {"kind": "monthly_day", "day": 15}),
         ({"rec_kind": "monthly_nth", "rec_nth": "-1", "rec_weekday": "4"},

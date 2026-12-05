@@ -92,7 +92,7 @@ tasks:               # replaces `recurring`
       kind: daily | weekdays | interval | monthly_day | monthly_nth | once
       days: [0, 1, 2, 3, 4]      # weekdays: Monday = 0
       every: 3                   # interval: every N days
-      start: 2026-01-05          # interval and rotation anchor
+      start: 2026-01-05          # interval and rotation anchor; the editor writes it from the Start day
       day: 15                    # monthly_day
       nth: 1 | 2 | 3 | 4 | -1    # monthly_nth, -1 is the last
       weekday: 4                 # monthly_nth

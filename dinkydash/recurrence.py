@@ -7,7 +7,8 @@ here reads a clock or does arithmetic on instants.
 A task's `recurrence` holds a `kind` and the fields that kind uses (see doc/prd-household-modules.md
 section 4.1). The occurrence index counts occurrences, never days of the year: it is the number of
 occurrences in the half-open span from the anchor up to the day. The anchor is `recurrence.start`
-when set, otherwise a fixed date, so an index never depends on the year boundary.
+when set (the task editor writes it for "every few days" tasks, from the Start day), otherwise a
+fixed date, so an index never depends on the year boundary.
 
 A task also has an effective start, `start` else `created` (both on the task, not the recurrence),
 and is never due before it. That boundary only filters days: it never moves the anchor, so rotation
@@ -88,6 +89,20 @@ def _rule(task: dict) -> dict:
     """The task's recurrence; empty when it is missing or not a mapping."""
     rec = task.get("recurrence")
     return rec if isinstance(rec, dict) else {}
+
+
+def first_day(task: dict) -> date | None:
+    """The first day the task could be due: its effective start, or for an interval the first day
+    on its cadence from then.
+    """
+    first, rec = effective_start(task), _rule(task)
+    anchor = _as_date(rec.get("start")) if rec.get("kind") == "interval" else None
+    if anchor is None:
+        return first
+    if first is None or first <= anchor:
+        return anchor
+    every = _every(rec)
+    return anchor + timedelta(days=((first - anchor).days + every - 1) // every * every)
 
 
 def effective_end(task: dict) -> date | None:
