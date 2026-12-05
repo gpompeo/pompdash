@@ -93,7 +93,7 @@ def _rule(task: dict) -> dict:
 
 def first_day(task: dict) -> date | None:
     """The first day the task could be due: its effective start, or for an interval the first day
-    on its cadence from then.
+    on its cadence from then. None for an interval whose next day is beyond the calendar.
     """
     first, rec = effective_start(task), _rule(task)
     anchor = _as_date(rec.get("start")) if rec.get("kind") == "interval" else None
@@ -102,7 +102,10 @@ def first_day(task: dict) -> date | None:
     if first is None or first <= anchor:
         return anchor
     every = _every(rec)
-    return anchor + timedelta(days=((first - anchor).days + every - 1) // every * every)
+    try:
+        return anchor + timedelta(days=((first - anchor).days + every - 1) // every * every)
+    except OverflowError:
+        return None
 
 
 def effective_end(task: dict) -> date | None:

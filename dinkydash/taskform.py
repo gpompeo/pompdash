@@ -56,11 +56,13 @@ def recurrence_state(rec, today):
     if kind == "weekdays":
         kind = "weekdays" if days == WEEKDAYS else "weekends" if days == WEEKEND else "days"
     every = rec.get("every")
+    # A stored interval with no usable number comes up daily; a new one is offered every 2 days.
+    fallback = 1 if kind == "interval" else 2
     nth, weekday, day = rec.get("nth"), rec.get("weekday"), rec.get("day")
     return {
         "kind": kind,
         "days": days,
-        "every": every if isinstance(every, int) and 1 <= every <= MAX_EVERY else 2,
+        "every": every if isinstance(every, int) and 1 <= every <= MAX_EVERY else fallback,
         "day": day if isinstance(day, int) and 1 <= day <= 31 else 1,
         "nth": nth if nth in (1, 2, 3, 4, -1) else 1,
         "weekday": weekday if isinstance(weekday, int) and 0 <= weekday <= 6 else 0,
@@ -160,20 +162,47 @@ def start_box(task):
     return _iso(task.get("start") or "") or ""
 
 
+def _box_untouched(form, stored):
+    return "task_start" not in form or form.get("task_start", "").strip() == start_box(stored)
+
+
+def _keeps_anchor(form, stored, today):
+    """Whether a posted form leaves a stored interval's cadence alone."""
+    rec = stored.get("recurrence")
+    return bool(isinstance(rec, dict) and rec.get("kind") == "interval"
+                and _iso(rec.get("start") or "")
+                and _int(form.get("rec_every", "")) == recurrence_state(rec, today)["every"]
+                and _box_untouched(form, stored))
+
+
+def start_to_store(form, kind, stored, start, today):
+    """The explicit start to save, given the Start day `start` read from a posted form.
+
+    An untouched box may show a day worked out from an interval's cadence, which nobody chose, so
+    the stored start is kept. A new cadence counts from the box, so then its day is stored. A form
+    carrying `rec_start` has a Start day box that shows the stored start alone.
+    """
+    stored = stored or {}
+    if "rec_start" in form or not _box_untouched(form, stored):
+        return start
+    if kind == "interval" and not _keeps_anchor(form, stored, today):
+        return start
+    return stored.get("start") or ""
+
+
 def interval_anchor(form, stored, start, created, today):
     """The day an "every few days" rule counts from, for a posted form.
 
     A stored interval keeps its own while neither the interval nor the Start day box is changed, so
     saving a task never moves its days or turns. Otherwise it counts from the Start day, else the
-    creation day, else today.
+    creation day, else today. A form carrying `rec_start`, a first-day box of the interval's own,
+    says which day itself, so an editor left open across an upgrade saves what it shows.
     """
     stored = stored or {}
-    rec = stored.get("recurrence")
-    if (isinstance(rec, dict) and rec.get("kind") == "interval" and _iso(rec.get("start") or "")
-            and _int(form.get("rec_every", "")) == rec.get("every")
-            and ("task_start" not in form
-                 or form.get("task_start", "").strip() == start_box(stored))):
-        return _iso(rec["start"])
+    if "rec_start" in form:
+        return _iso(form.get("rec_start", "")) or today.isoformat()
+    if _keeps_anchor(form, stored, today):
+        return _iso(stored["recurrence"]["start"])
     return effective_start(start, created) or today.isoformat()
 
 
@@ -206,7 +235,8 @@ def effective_start(start, created):
 def once_problem(rec, first):
     """A one-off scheduled before its effective start can never come up, so it is refused."""
     if rec.get("kind") == "once" and first and rec["date"] < first:
-        return {"rec_date": f"That day is before the task starts on {first}. Choose a later "
+        words = date.fromisoformat(first).strftime("%-d %B %Y")
+        return {"rec_date": f"That day is before the task starts on {words}. Choose a later "
                             "day, or move the start day back."}
     return {}
 

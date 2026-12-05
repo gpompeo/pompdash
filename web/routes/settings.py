@@ -253,8 +253,10 @@ def task_from_form(config, existing, submitted):
                  "recurrence": submitted["recurrence"], "assignment": assignment})
     once = taskform.recurrence_state(task["recurrence"], config_module.today_for(config))["kind"] == "once"
     for key in ("start", "end"):
-        if submitted.get(key) and not (key == "end" and once):
-            task[key] = submitted[key]
+        # `start` is what the box shows; `start_to_store`, where set, is what is saved.
+        value = submitted.get("start_to_store", submitted.get(key)) if key == "start" else submitted.get(key)
+        if value and not (key == "end" and once):
+            task[key] = value
         else:
             task.pop(key, None)
     if not existing and submitted.get("created"):
@@ -277,23 +279,27 @@ def read_rules(form, submitted, item, stored, today):
     problems.update(end_problems)
     submitted["created"] = (stored or {}).get("created") or (today.isoformat() if stored is None else "")
     days_readable = not problems
+    start = submitted["start"] if "task_start" not in problems else ""
+    submitted["start_to_store"] = taskform.start_to_store(form, kind, stored, start, today)
+    saved = {"start": submitted["start_to_store"], "created": submitted["created"]}
     if "rec_kind" not in form:
         stored = stored or {}
         submitted["recurrence"] = stored.get("recurrence") or {"kind": "daily"}
         submitted["mode"] = item.get("mode") or taskform.ROTATE
         submitted["rec"] = item.get("rec")
         if days_readable and kind != "once":
-            problems.update(taskform.end_problem(submitted["end"], submitted))
+            problems.update(taskform.end_problem(
+                submitted["end"], {**saved, "recurrence": submitted["recurrence"]}))
         return problems
     submitted["rec"] = taskform.draft_state(form, today)
-    anchor = taskform.interval_anchor(form, stored, submitted["start"] if "task_start" not in problems
-                                      else "", submitted["created"], today)
+    anchor = taskform.interval_anchor(form, stored, start, submitted["created"], today)
     submitted["recurrence"], rule_problems = taskform.recurrence_from_form(form, anchor)
     problems.update(rule_problems)
     if days_readable and kind != "once":
-        problems.update(taskform.end_problem(submitted["end"], submitted))
+        problems.update(taskform.end_problem(
+            submitted["end"], {**saved, "recurrence": submitted["recurrence"]}))
     if not rule_problems and "task_start" not in problems:
-        first = taskform.effective_start(submitted["start"], submitted["created"])
+        first = taskform.effective_start(saved["start"], saved["created"])
         problems.update(taskform.once_problem(submitted["recurrence"], first))
     assignment_mode = form.get("mode", "")
     if assignment_mode not in taskform.MODES:
