@@ -23,7 +23,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from . import config as config_module
-from .calendars import fetch_events, sort_key
+from .calendars import fetch_events, overlaps, sort_key
 from .claude_client import GenerationError
 from .generate import generate
 from .week import first_day, week_start_of
@@ -81,7 +81,7 @@ def _with_last_known(fresh, previous, failed_labels, start, end):
     the ones that answered are always fresh, or a single dead URL would freeze
     the whole dashboard for as long as nobody fixed it.
 
-    Events are kept only inside the current window, so a permanently broken feed
+    Events are kept only when they overlap the current window, so a permanently broken feed
     empties out as the days pass instead of accumulating a tail of past events.
     """
     window = (start.isoformat(), end.isoformat())
@@ -90,7 +90,7 @@ def _with_last_known(fresh, previous, failed_labels, start, end):
     for event in previous or []:
         if event.get("calendar") not in failed_labels:
             continue
-        if not window[0] <= str(event.get("date")) <= window[1]:
+        if not overlaps(event, *window):
             continue
         key = (event.get("calendar"), event.get("title"), event.get("start"))
         if key in seen:  # two feeds sharing one label

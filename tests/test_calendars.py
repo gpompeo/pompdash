@@ -343,3 +343,64 @@ class TestEventsOn:
 
     def test_a_day_with_nothing_on_it(self):
         assert events_on([], date(2026, 9, 3)) == []
+
+
+def all_day_span(uid, first, summary, end=None, duration=None):
+    """An all-day event with an exclusive DTEND or a DURATION, as a feed writes it."""
+    tail = f"DTEND;VALUE=DATE:{end}\r\n" if end else f"DURATION:{duration}\r\n"
+    return (f"BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART;VALUE=DATE:{first}\r\n{tail}"
+            f"SUMMARY:{summary}\r\nEND:VEVENT\r\n")
+
+
+def days_shown(events, first, count):
+    return [first.replace(day=first.day + i).isoformat() for i in range(count)
+            if events_on(events, first.replace(day=first.day + i))]
+
+
+class TestMultiDayAllDay:
+    WEEK = (date(2026, 12, 14), date(2026, 12, 20))
+
+    def parse(self, *events):
+        return parse_feed(ical(*events), *self.WEEK, BERLIN, label="Family")
+
+    def test_records_an_exclusive_end_date(self):
+        [event] = self.parse(all_day_span("1", "20261215", "Camp", end="20261218"))
+        assert event["date"] == "2026-12-15"
+        assert event["end_date"] == "2026-12-18"
+
+    def test_shows_on_every_day_it_covers_and_not_the_end_date(self):
+        events = self.parse(all_day_span("1", "20261215", "Camp", end="20261218"))
+        assert days_shown(events, date(2026, 12, 14), 7) == [
+            "2026-12-15", "2026-12-16", "2026-12-17"]
+
+    def test_an_event_that_began_before_the_week_still_shows(self):
+        events = self.parse(all_day_span("1", "20261212", "Trip", end="20261216"))
+        assert days_shown(events, date(2026, 12, 14), 7) == ["2026-12-14", "2026-12-15"]
+
+    def test_duration_gives_the_same_span(self):
+        events = self.parse(all_day_span("1", "20261215", "Camp", duration="P3D"))
+        assert events[0]["end_date"] == "2026-12-18"
+        assert days_shown(events, date(2026, 12, 14), 7) == [
+            "2026-12-15", "2026-12-16", "2026-12-17"]
+
+    def test_a_single_day_event_stays_on_its_day(self):
+        events = self.parse(all_day("1", "20261215", "Dentist"))
+        assert days_shown(events, date(2026, 12, 14), 7) == ["2026-12-15"]
+
+    def test_an_old_record_without_end_date_keeps_the_start_day_match(self):
+        old = [{"title": "Camp", "start": "2026-12-15T00:00:00+01:00",
+                "date": "2026-12-15", "time": None, "all_day": True,
+                "location": None, "calendar": "Family"}]
+        assert days_shown(old, date(2026, 12, 14), 7) == ["2026-12-15"]
+
+    def test_an_end_not_after_the_start_is_a_one_day_event(self):
+        odd = [{"title": "Odd", "start": "2026-12-15T00:00:00+01:00", "date": "2026-12-15",
+                "end_date": "2026-12-15", "time": None, "all_day": True,
+                "location": None, "calendar": "Family"}]
+        assert days_shown(odd, date(2026, 12, 14), 7) == ["2026-12-15"]
+
+    def test_describe_feed_counts_an_event_already_under_way_as_upcoming(self, monkeypatch):
+        feed = ical(all_day_span("1", "20261214", "Camp", end="20261218"))
+        monkeypatch.setattr("dinkydash.calendars.fetch_text", lambda *a, **kw: feed)
+        found = describe_feed("https://calendar.example/x.ics", BERLIN, date(2026, 12, 16))
+        assert found["next"]["title"] == "Camp"
