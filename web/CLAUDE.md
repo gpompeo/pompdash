@@ -256,9 +256,13 @@ chore pills and countdowns wrap (`overflow-wrap: break-word`, `min-width: 0` on 
 ## Dashboard pages and screen setup
 
 `dinkydash/pages.py` is the registry (`REGISTRY`, `available(config)`) and the pure parsing of a screen's
-setup from its link (`mode`, `page`, `rotate`, `every`; `link_query` writes it back). Nothing is stored on
-the server: the link is the setup, so screens cannot affect each other, and the touch screen's rotation
-switch is kept in that browser's `localStorage` (`pompdash.rotate`). A new page is a `Page` appended to
+setup from its link over the household's `screen_defaults` (`mode`, `page`, `rotate`, `every`;
+`parse_setup(args, defaults)` merges them and `link_query(setup, defaults)` writes back only what differs from the
+default, so `mode=static` under a touch default and `rotate=0` under a rotating one). The defaults are the one
+stored setup, saved by the "Default for this household" form on Settings > Set up a screen
+(`POST /settings/screen/setup/defaults`); `GET /settings/screen/setup` saves nothing. A link's own value wins, so
+screens cannot affect each other, and the touch screen's rotation switch is kept in that browser's
+`localStorage` (`pompdash.rotate`) and wins over both. A new page is a `Page` appended to
 `REGISTRY` with a `template` partial; every available page renders as a hidden `body > section[data-page]`
 and `board.html`'s script shows, rotates and restores them across a refresh swap. `fit()` returns early
 while the main page is hidden, so a page sized to its own needs must do its own fitting. With one page

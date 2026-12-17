@@ -869,15 +869,10 @@ def screen():
                            themes=config_module.THEMES)
 
 
-@bp.route("/screen/setup")
-def screen_setup():
-    """Make the link for one screen: touch or not, first page, rotation.
-
-    A read: the setup is in the link it makes and nowhere on the server, so
-    each screen is set up by its own link and none can alter another.
-    """
-    config = current_config()
-    setup, problems = pages_module.parse_setup(request.args)
+def render_screen_setup(config, setup, problems, household, household_problems=None,
+                        status=200):
+    """The setup page: the link builder, and the household default form beside it."""
+    defaults = pages_module.screen_defaults(config)
     shown = pages_module.available(config)
     setup = pages_module.Setup(
         touch=setup.touch, page=pages_module.initial_key(setup.page, shown),
@@ -887,12 +882,59 @@ def screen_setup():
         base = url_for("wall.board", token=screen_token(current_store()), _external=True)
     else:
         base = url_for("board.index", _external=True)
-    query = pages_module.link_query(setup)
+    query = pages_module.link_query(setup, defaults)
     link = base + ("?" + urlencode(query) if query else "")
     return render_template(
         "settings/screen_setup.html", setup=setup, problems=problems, pages=shown,
         link=link, minimum=pages_module.MIN_INTERVAL, maximum=pages_module.MAX_INTERVAL,
-        default_interval=pages_module.DEFAULT_INTERVAL)
+        default_interval=pages_module.DEFAULT_INTERVAL, household=household,
+        household_problems=household_problems or {}), status
+
+
+def household_setup(defaults, shown):
+    """The saved defaults as a `Setup`, so the form and the builder draw one shape."""
+    return pages_module.Setup(
+        touch=defaults["mode"] == "touch",
+        page=pages_module.initial_key(defaults["page"], shown),
+        rotate=defaults["rotate"], interval=defaults["every"])
+
+
+@bp.route("/screen/setup")
+def screen_setup():
+    """Make the link for one screen: touch or not, first page, rotation.
+
+    A read: it saves nothing. The link it makes carries only what differs from
+    the household default, and the controls start from that default when the
+    address has no query.
+    """
+    config = current_config()
+    defaults = pages_module.screen_defaults(config)
+    setup, problems = pages_module.parse_setup(request.args, defaults)
+    household = household_setup(defaults, pages_module.available(config))
+    return render_screen_setup(config, setup, problems, household)
+
+
+@bp.route("/screen/setup/defaults", methods=["POST"])
+def screen_defaults_save():
+    """Save what a screen does when its link says nothing.
+
+    Every value goes through the parser the links use, so one set of rules and
+    one set of messages covers both. Any problem saves nothing. The form omits
+    page, rotate and seconds while only the main page exists, so those keep the
+    saved values.
+    """
+    config = current_config()
+    defaults = pages_module.screen_defaults(config)
+    setup, problems = pages_module.parse_setup(request.form, defaults)
+    if problems:
+        builder, _ = pages_module.parse_setup(request.args, defaults)
+        return render_screen_setup(config, builder, {}, setup, problems, status=400)
+    config["screen_defaults"] = {
+        "mode": "touch" if setup.touch else "static", "page": setup.page,
+        "rotate": setup.rotate, "every": setup.interval}
+    save(config)
+    flash("Default for this household saved.", "ok")
+    return redirect(url_for("settings.screen_setup"))
 
 
 def describe_minutes(minutes):

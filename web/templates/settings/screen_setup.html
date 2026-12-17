@@ -3,10 +3,52 @@
 {% set back_href = url_for('settings.home') %}
 {% set back_label = 'Settings' %}
 
+{# The four controls, drawn once for the link builder and once for the household
+   default. `prefix` keeps the ids apart; `errors` and `raw` carry what a bad
+   submission said and sent. #}
+{% macro controls(prefix, setup, errors, raw) %}
+    <fieldset class="field" aria-describedby="{{ prefix }}mode-hint">
+        <legend>How the screen is used</legend>
+        <label><input type="radio" name="mode" value="static"{{ ' checked' if not setup.touch }}> No touch &mdash; a wall panel or TV</label>
+        <label><input type="radio" name="mode" value="touch"{{ ' checked' if setup.touch }}> Touch &mdash; swipe and tap to change page</label>
+        <div class="hint" id="{{ prefix }}mode-hint">A touch screen gets page buttons and a switch for rotation. Anything else only shows or rotates.</div>
+    </fieldset>
+
+    {% if pages | length > 1 %}
+    <div class="field">
+        <label for="{{ prefix }}page">First page</label>
+        <select id="{{ prefix }}page" name="page">
+            {% for page in pages %}<option value="{{ page.key }}"{{ ' selected' if page.key == setup.page }}>{{ page.label }}</option>{% endfor %}
+        </select>
+        {% if errors.page %}<div class="field-error">{{ errors.page }}</div>{% endif %}
+    </div>
+    {% else %}
+    <div class="hint">The main dashboard is the only page so far. Choosing a first page and rotating appear here when there is more than one.</div>
+    {% endif %}
+
+    {% if pages | length > 1 %}
+    <div class="field">
+        <input type="hidden" name="rotate" value="0">
+        <label><input type="checkbox" name="rotate" value="1"{{ ' checked' if setup.rotate }}> Rotate between pages</label>
+    </div>
+
+    <div class="field">
+        <label for="{{ prefix }}every">Seconds on each page</label>
+        <input type="number" id="{{ prefix }}every" name="every" inputmode="numeric" min="{{ minimum }}" max="{{ maximum }}" step="1"
+               value="{{ raw.get('every', default_interval) if errors.every else setup.interval }}"
+               {% if errors.every %}aria-invalid="true" aria-describedby="{{ prefix }}every-error"{% endif %}>
+        {% if errors.every %}<div class="field-error" id="{{ prefix }}every-error">{{ errors.every }}</div>{% endif %}
+        <div class="hint">{{ default_interval }} unless you choose. From {{ minimum }} to {{ maximum }}.</div>
+    </div>
+    {% endif %}
+{% endmacro %}
+
 {% block content %}
 <div class="note-box">
-    Each screen has its own link, and the link is its whole setup. Make one here, open it on that
-    screen, and the others are not affected. Nothing on this page is saved.
+    A screen takes its setup from its link, and a link only says what differs from the default for
+    this household. Make a link here and open it on that screen; other screens are not affected.
+    Making a link saves nothing. Saving the default for this household changes every screen whose link
+    leaves that choice out.
 </div>
 
 {% if problems %}
@@ -16,37 +58,7 @@
 {% endif %}
 
 <form method="get" class="card pad" style="display:flex;flex-direction:column;gap:1rem;">
-    <fieldset class="field" aria-describedby="mode-hint">
-        <legend>How the screen is used</legend>
-        <label><input type="radio" name="mode" value="static"{{ ' checked' if not setup.touch }}> No touch &mdash; a wall panel or TV</label>
-        <label><input type="radio" name="mode" value="touch"{{ ' checked' if setup.touch }}> Touch &mdash; swipe and tap to change page</label>
-        <div class="hint" id="mode-hint">A touch screen gets page buttons and a switch for rotation. Anything else only shows or rotates.</div>
-    </fieldset>
-
-    {% if pages | length > 1 %}
-    <div class="field">
-        <label for="page">First page</label>
-        <select id="page" name="page">
-            {% for page in pages %}<option value="{{ page.key }}"{{ ' selected' if page.key == setup.page }}>{{ page.label }}</option>{% endfor %}
-        </select>
-    </div>
-    {% else %}
-    <div class="hint">The main dashboard is the only page so far. Choosing a first page and rotating appear here when there is more than one.</div>
-    {% endif %}
-
-    <div class="field">
-        <label><input type="checkbox" name="rotate" value="1"{{ ' checked' if setup.rotate }}> Rotate between pages</label>
-    </div>
-
-    <div class="field">
-        <label for="every">Seconds on each page</label>
-        <input type="number" id="every" name="every" inputmode="numeric" min="{{ minimum }}" max="{{ maximum }}" step="1"
-               value="{{ request.args.get('every', default_interval) if problems.every else setup.interval }}"
-               {% if problems.every %}aria-invalid="true" aria-describedby="every-error"{% endif %}>
-        {% if problems.every %}<div class="field-error" id="every-error">{{ problems.every }}</div>{% endif %}
-        <div class="hint">{{ default_interval }} unless you choose. From {{ minimum }} to {{ maximum }}.</div>
-    </div>
-
+    {{ controls('', setup, problems, request.args) }}
     <button class="btn" type="submit">Make the link</button>
 </form>
 
@@ -58,4 +70,18 @@
         </div>
     </div>
 </div>
+
+<h2 class="section-title" id="household-title">Default for this household</h2>
+{% if household_problems %}
+<ul class="problems" role="alert">
+    {% for name, message in household_problems.items() %}<li>{{ message }}</li>{% endfor %}
+</ul>
+{% endif %}
+<form method="post" action="{{ url_for('settings.screen_defaults_save') }}" class="card pad"
+      aria-labelledby="household-title" style="display:flex;flex-direction:column;gap:1rem;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="hint">What a screen does when its link does not say. A link that does say wins.</div>
+    {{ controls('default-', household, household_problems, request.form) }}
+    <button class="btn" type="submit">Save the default</button>
+</form>
 {% endblock %}

@@ -120,8 +120,9 @@ def manifest(token):
     store = _checked(token)
     if store is None:
         return _refused()
-    return _respond(manifest_for(store.load_config(), url_for("wall.board", token=token),
-                                  setup_suffix()))
+    config = store.load_config()
+    return _respond(manifest_for(config, url_for("wall.board", token=token),
+                                  setup_suffix(config)))
 
 
 @bp.route("/s/<token>/changes")

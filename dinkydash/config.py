@@ -20,6 +20,15 @@ from .week import week_start_of
 
 log = logging.getLogger(__name__)
 
+# How a screen behaves when its link says nothing. Keys are named like the link's
+# query so the two read as one thing; see `dinkydash/pages.py`.
+SCREEN_MODES = ("static", "touch")
+# Faster than five seconds is not readable; slower than an hour is no rotation.
+MIN_INTERVAL = 5
+MAX_INTERVAL = 3600
+DEFAULT_INTERVAL = 30
+SCREEN_DEFAULTS = {"mode": "static", "page": "main", "rotate": False, "every": DEFAULT_INTERVAL}
+
 DEFAULTS = {
     "family_name": "Our family",
     "timezone": "UTC",
@@ -208,8 +217,32 @@ def with_defaults(raw):
     # one should fall back to the default rather than reach a formatter.
     if config.get("clock") not in CLOCKS:
         config["clock"] = DEFAULT_CLOCK
+    config["screen_defaults"] = screen_defaults(config)
 
     return config
+
+
+def screen_defaults(config):
+    """The household's screen defaults, each value coerced to a usable one.
+
+    A hand-edited file can hold anything, so a value that is not valid takes the
+    built-in default. `page` is checked against the registry's keys only: a page
+    that exists but is unavailable today falls back to the main one when a screen
+    opens (`pages.initial_key`), so it is not rejected here.
+    """
+    from dinkydash import pages  # pages imports this module
+
+    raw = config.get("screen_defaults")
+    raw = raw if isinstance(raw, dict) else {}
+    keys = {page.key for page in pages.REGISTRY}
+    every = raw.get("every")
+    return {
+        "mode": raw.get("mode") if raw.get("mode") in SCREEN_MODES else SCREEN_DEFAULTS["mode"],
+        "page": raw.get("page") if raw.get("page") in keys else SCREEN_DEFAULTS["page"],
+        "rotate": raw["rotate"] if isinstance(raw.get("rotate"), bool) else SCREEN_DEFAULTS["rotate"],
+        "every": (every if isinstance(every, int) and not isinstance(every, bool)
+                  and MIN_INTERVAL <= every <= MAX_INTERVAL else SCREEN_DEFAULTS["every"]),
+    }
 
 
 def feature_on(config, name):
