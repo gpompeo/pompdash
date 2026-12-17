@@ -46,3 +46,10 @@ See [the engine guide](../dinkydash/CLAUDE.md) for the locking and cadence rules
 A value recomputable from config and date belongs in `board.build_view`, not the payload. The
 payload contains what the generator fetched or wrote. Add refresh-owned fields to
 `runner.REFRESH_KEYS` so a brief carries them forward without overwriting them.
+
+An all-day event in `events` carries `end_date`, the exclusive ISO date after its last day, read
+from `DTEND` or `DURATION`. It is one record per occurrence, never one per day, because the
+last-known fallback dedupes on calendar, title and start. `calendars.overlaps` is the one rule:
+an event is on `day` when `date <= day < end_date`. A record without `end_date` (stored before the
+field existed, or with an end that is not after the start) is on its start day only. Timed events
+that cross midnight are shown on their start day only.

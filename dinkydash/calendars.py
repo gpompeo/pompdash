@@ -258,7 +258,7 @@ def _events(occurrences, tzinfo, label, shared_with):
         all_day = not isinstance(raw, datetime)
         starts_at = _localise(raw, tzinfo)
 
-        events.append({
+        event = {
             "title": str(component.get("SUMMARY", "Untitled")).strip() or "Untitled",
             "start": starts_at.isoformat(),
             "date": starts_at.date().isoformat(),
@@ -266,8 +266,31 @@ def _events(occurrences, tzinfo, label, shared_with):
             "all_day": all_day,
             "location": str(component.get("LOCATION", "")).strip() or None,
             "calendar": label,
-        })
+        }
+        if all_day:
+            end_date = _exclusive_end(component, starts_at.date())
+            if end_date:
+                event["end_date"] = end_date
+        events.append(event)
     return events
+
+
+def _exclusive_end(component, first):
+    """The day after an all-day event's last day, as an ISO date, or None.
+
+    Read from `component.end` so DTEND and DURATION both work. An end that is
+    missing, unreadable or not after the start gives None, and the event then
+    counts as a one-day event.
+    """
+    try:
+        end = component.end
+    except Exception:
+        return None
+    if isinstance(end, datetime):
+        end = end.date()
+    if not isinstance(end, date) or end <= first:
+        return None
+    return end.isoformat()
 
 
 def normalise_url(url):
@@ -478,10 +501,25 @@ def fetch_events(calendars, today, tzinfo, days_ahead=DEFAULT_DAYS_AHEAD,
     return merged, statuses
 
 
+def overlaps(event, first, last):
+    """Whether an event is on any day from `first` to `last`, both inclusive ISO dates.
+
+    One rule for every caller: an all-day event with an `end_date` covers
+    `date <= day < end_date`, so the exclusive end day is not part of it. An
+    event without a usable `end_date` (a timed event, or a stored record that
+    predates the field) is on its start day only.
+    """
+    start = str(event.get("date"))
+    end = event.get("end_date")
+    if event.get("all_day") and end and str(end) > start:
+        return start <= last and str(end) > first
+    return first <= start <= last
+
+
 def events_on(events, day):
     """The subset of `events` that fall on `day`, in order."""
     wanted = day.isoformat()
-    return [e for e in events if e.get("date") == wanted]
+    return [e for e in events if overlaps(e, wanted, wanted)]
 
 
 def describe_feed(url, tzinfo, today, days_ahead=DEFAULT_DAYS_AHEAD,
@@ -501,7 +539,7 @@ def describe_feed(url, tzinfo, today, days_ahead=DEFAULT_DAYS_AHEAD,
     everything = _events(occurrences, tzinfo, None, None)
     events = _events(occurrences, tzinfo, None, wanted) if wanted else everything
     events.sort(key=sort_key)
-    upcoming = [e for e in events if e["date"] >= today.isoformat()]
+    upcoming = [e for e in events if overlaps(e, today.isoformat(), date.max.isoformat())]
     return {
         "count": len(events),
         "total": len(everything),

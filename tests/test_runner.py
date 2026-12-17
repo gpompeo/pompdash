@@ -540,3 +540,34 @@ class TestTwoWritersAtOnce:
         # the file is readable rather than torn.
         assert payload["headline"] == "Headline 39"
         assert payload["calendars_fetched_at"] == "2026-09-03T00:00:39+00:00"
+
+
+class TestMultiDayFallback:
+    """A feed that fails keeps a multi-day all-day event for the days it covers."""
+
+    CAMP = {"title": "Camp", "start": "2026-12-13T00:00:00+01:00", "date": "2026-12-13",
+            "end_date": "2026-12-16", "time": None, "all_day": True,
+            "location": None, "calendar": "Family"}
+
+    def test_sunday_fetch_then_failed_monday_refresh(self):
+        from datetime import timedelta
+        from dinkydash.calendars import events_on
+        monday = date(2026, 12, 14)
+        kept = runner._with_last_known([], [self.CAMP], {"Family"},
+                                       monday, monday + timedelta(days=14))
+        assert kept == [self.CAMP]
+        assert events_on(kept, monday)
+        assert events_on(kept, date(2026, 12, 15))
+        assert not events_on(kept, date(2026, 12, 16))
+
+    def test_an_event_ended_before_the_window_is_dropped(self):
+        kept = runner._with_last_known([], [self.CAMP], {"Family"},
+                                       date(2026, 12, 16), date(2026, 12, 30))
+        assert kept == []
+
+    def test_an_old_record_without_end_date_is_kept_by_its_start_day(self):
+        old = {k: v for k, v in self.CAMP.items() if k != "end_date"}
+        assert runner._with_last_known([], [old], {"Family"},
+                                       date(2026, 12, 14), date(2026, 12, 30)) == []
+        assert runner._with_last_known([], [old], {"Family"},
+                                       date(2026, 12, 13), date(2026, 12, 30)) == [old]
