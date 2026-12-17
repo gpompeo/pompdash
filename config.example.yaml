@@ -71,6 +71,18 @@ pets:
     avatar_emoji: "🐕"
     invented: true
 
+# What a screen does when its link says nothing. A link's own ?mode=, ?page=,
+# ?rotate= and ?every= win. Settings > Set up a screen edits this.
+#   mode: static (a wall panel or TV) or touch (swipe and tap)
+#   page: the page a screen opens on (main, week or shopping)
+#   rotate: true to cycle through the pages
+#   every: seconds on each page, 5 to 3600
+screen_defaults:
+  mode: static
+  page: main
+  rotate: false
+  every: 30
+
 # Modules a family can switch off. Off hides it everywhere and keeps its data.
 features:
   tasks: true

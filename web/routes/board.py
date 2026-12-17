@@ -57,12 +57,12 @@ def index():
 
 
 def screen_setup(config):
-    """This screen's setup from its own link, and the pages it may show.
+    """This screen's setup from its own link over the household defaults, and the pages it may show.
 
-    The link is the whole setup, so another screen on the same household is
-    unaffected and nothing is stored.
+    What the link says wins, so another screen on the same household is
+    unaffected by it.
     """
-    setup, _ = pages_module.parse_setup(request.args)
+    setup, _ = pages_module.parse_setup(request.args, pages_module.screen_defaults(config))
     shown = pages_module.available(config)
     return setup, shown, {
         "touch": setup.touch,
@@ -74,10 +74,11 @@ def screen_setup(config):
     }
 
 
-def setup_suffix():
-    """`?mode=touch&...` for this request's setup, or nothing at the defaults."""
-    setup, _ = pages_module.parse_setup(request.args)
-    query = pages_module.link_query(setup)
+def setup_suffix(config):
+    """`?mode=touch&...` for this request's setup, or nothing at the household defaults."""
+    defaults = pages_module.screen_defaults(config)
+    setup, _ = pages_module.parse_setup(request.args, defaults)
+    query = pages_module.link_query(setup, defaults)
     return "?" + urlencode(query) if query else ""
 
 
@@ -99,7 +100,7 @@ def render_board(store, manifest_url=None, changes_url=None):
         changes_url = url_for("board.changes")
     view["screen"] = screen_setup(config)[2]
     return render_template("board.html", view=view, changes_url=changes_url,
-                           manifest_url=(manifest_url or url_for("board.manifest")) + setup_suffix())
+                           manifest_url=(manifest_url or url_for("board.manifest")) + setup_suffix(config))
 
 
 def manifest_for(config, url, suffix=""):
@@ -126,7 +127,8 @@ def manifest_for(config, url, suffix=""):
 
 @bp.route("/manifest.webmanifest")
 def manifest():
-    return manifest_for(current_config(), url_for("board.index"), setup_suffix())
+    config = current_config()
+    return manifest_for(config, url_for("board.index"), setup_suffix(config))
 
 
 @bp.route("/preview")

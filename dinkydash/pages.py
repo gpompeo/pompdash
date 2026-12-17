@@ -3,9 +3,13 @@
 Pure: the registry, a setup read from a link's query, and the choice of page.
 Nothing here reads a clock or a file.
 
-A screen's setup lives in its own link and in that screen's browser, never in
-`config.yaml`, so two screens showing one household cannot change each other
-and there are no device accounts to manage. A page is added by appending a
+A screen's setup lives in its own link and in that screen's browser, so two
+screens showing one household cannot change each other and there are no device
+accounts to manage. The one thing stored is the household's `screen_defaults`
+in `config.yaml` (`mode`, `page`, `rotate`, `every`): what a screen does when its
+link says nothing. A link's own value always wins, and `link_query` writes a
+value only when it differs from the default, so a saved link follows the
+default for everything it leaves out. A page is added by appending a
 `Page` to `REGISTRY`; the navigation, rotation and availability rules follow
 without further change, and a page with nothing registered does not exist.
 """
@@ -13,14 +17,10 @@ without further change, and a page with nothing registered does not exist.
 from dataclasses import dataclass
 from typing import Callable, Optional
 
-from dinkydash.config import feature_on
+from dinkydash.config import (DEFAULT_INTERVAL, MAX_INTERVAL, MIN_INTERVAL, SCREEN_DEFAULTS,
+                              feature_on, screen_defaults)
 
 MAIN = "main"
-
-DEFAULT_INTERVAL = 30
-# Faster than five seconds is not readable; slower than an hour is no rotation.
-MIN_INTERVAL = 5
-MAX_INTERVAL = 3600
 
 
 @dataclass(frozen=True)
@@ -84,18 +84,24 @@ def _interval(text):
     return value if MIN_INTERVAL <= value <= MAX_INTERVAL else None
 
 
-def parse_setup(args):
-    """A setup from a link's query, and the problems found.
+def parse_setup(args, defaults=None):
+    """A setup from a link's query over the household defaults, and the problems found.
 
-    A value that is wrong never breaks the screen: it falls back to its default
-    and is reported, so the setup page can say so and the dashboard still shows.
+    `defaults` is `config.screen_defaults(config)`, passed in so this stays pure;
+    without it the built-in defaults apply. A value the link carries wins over
+    the default, and a missing one takes it. A value that is wrong never breaks
+    the screen: it falls back to the default and is reported, so the setup page
+    can say so and the dashboard still shows.
     """
+    defaults = SCREEN_DEFAULTS if defaults is None else defaults
     problems = {}
     mode = (args.get("mode") or "").strip()
     if mode and mode not in ("touch", "static"):
         problems["mode"] = "Choose touch or no touch."
+        mode = ""
+    mode = mode or defaults["mode"]
+    interval = defaults["every"]
     raw_interval = args.get("every")
-    interval = DEFAULT_INTERVAL
     if raw_interval is not None and raw_interval.strip() != "":
         parsed = _interval(raw_interval)
         if parsed is None:
@@ -103,10 +109,15 @@ def parse_setup(args):
                                  f"to {MAX_INTERVAL}.")
         else:
             interval = parsed
+    page = (args.get("page") or "").strip()
+    if page and page not in {p.key for p in REGISTRY}:
+        problems["page"] = "Choose one of the pages listed."
+        page = ""
+    rotate = (args.get("rotate") or "").strip()
     return Setup(
         touch=mode == "touch",
-        page=(args.get("page") or MAIN).strip() or MAIN,
-        rotate=(args.get("rotate") or "").strip() == "1",
+        page=page or defaults["page"],
+        rotate=defaults["rotate"] if rotate == "" else rotate == "1",
         interval=interval,
     ), problems
 
@@ -121,15 +132,21 @@ def initial_key(wanted, shown):
     return keys[0]
 
 
-def link_query(setup):
-    """The query that makes a screen behave as `setup`; defaults are left out."""
+def link_query(setup, defaults=None):
+    """The query that makes a screen behave as `setup`.
+
+    A value is written only when it differs from the household default, which
+    is why a touch default needs `mode=static` and a rotating one `rotate=0`.
+    The interval is never written with rotation off.
+    """
+    defaults = SCREEN_DEFAULTS if defaults is None else defaults
     query = {}
-    if setup.touch:
-        query["mode"] = "touch"
-    if setup.page != MAIN:
+    if setup.touch != (defaults["mode"] == "touch"):
+        query["mode"] = "touch" if setup.touch else "static"
+    if setup.page != defaults["page"]:
         query["page"] = setup.page
-    if setup.rotate:
-        query["rotate"] = "1"
-        if setup.interval != DEFAULT_INTERVAL:
-            query["every"] = str(setup.interval)
+    if setup.rotate != defaults["rotate"]:
+        query["rotate"] = "1" if setup.rotate else "0"
+    if setup.rotate and setup.interval != defaults["every"]:
+        query["every"] = str(setup.interval)
     return query

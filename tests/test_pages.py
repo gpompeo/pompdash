@@ -108,3 +108,86 @@ class TestTheLink:
             {"mode": "touch", "page": "shop", "rotate": "1", "every": "12"})
         again, _ = pages.parse_setup(pages.link_query(original))
         assert again == original
+
+
+TOUCH = {"mode": "touch", "page": "main", "rotate": False, "every": 30}
+ROTATING = {"mode": "static", "page": "main", "rotate": True, "every": 45}
+
+
+class TestHouseholdDefaults:
+    def test_a_missing_value_follows_the_default(self):
+        setup, problems = pages.parse_setup({}, ROTATING)
+        assert (setup.touch, setup.rotate, setup.interval) == (False, True, 45)
+        assert problems == {}
+        assert pages.parse_setup({}, TOUCH)[0].touch is True
+
+    def test_the_links_own_value_wins(self):
+        assert pages.parse_setup({"mode": "static"}, TOUCH)[0].touch is False
+        assert pages.parse_setup({"rotate": "0"}, ROTATING)[0].rotate is False
+        assert pages.parse_setup({"every": "10"}, ROTATING)[0].interval == 10
+        assert pages.parse_setup({"page": "week"}, TOUCH)[0].page == "week"
+        assert pages.parse_setup({"mode": "touch"}, {**TOUCH, "mode": "static"})[0].touch
+
+    def test_a_bad_value_falls_back_to_the_default_and_is_reported(self):
+        setup, problems = pages.parse_setup({"mode": "weird", "every": "2", "page": "nope"},
+                                            {**TOUCH, "every": 60})
+        assert (setup.touch, setup.interval, setup.page) == (True, 60, "main")
+        assert set(problems) == {"mode", "every", "page"}
+
+    def test_the_parser_is_pure(self):
+        defaults = dict(TOUCH)
+        pages.parse_setup({"mode": "static"}, defaults)
+        assert defaults == TOUCH
+
+    def test_a_touch_default_writes_mode_static_for_a_static_link(self):
+        setup, _ = pages.parse_setup({"mode": "static"}, TOUCH)
+        assert pages.link_query(setup, TOUCH) == {"mode": "static"}
+        assert pages.link_query(pages.parse_setup({}, TOUCH)[0], TOUCH) == {}
+
+    def test_a_rotating_default_writes_rotate_0_to_stop(self):
+        setup, _ = pages.parse_setup({"rotate": "0"}, ROTATING)
+        assert pages.link_query(setup, ROTATING) == {"rotate": "0"}
+        assert pages.link_query(pages.parse_setup({}, ROTATING)[0], ROTATING) == {}
+
+    def test_every_is_written_only_when_it_differs_and_rotation_is_on(self):
+        setup, _ = pages.parse_setup({"every": "20"}, ROTATING)
+        assert pages.link_query(setup, ROTATING) == {"every": "20"}
+        setup, _ = pages.parse_setup({"rotate": "1", "every": "30"})
+        assert pages.link_query(setup) == {"rotate": "1"}
+        off, _ = pages.parse_setup({"rotate": "0", "every": "20"}, ROTATING)
+        assert "every" not in pages.link_query(off, ROTATING)
+
+    def test_the_page_is_written_when_it_differs_from_the_default_page(self):
+        defaults = {**TOUCH, "page": "week"}
+        setup, _ = pages.parse_setup({"page": "main"}, defaults)
+        assert pages.link_query(setup, defaults) == {"page": "main"}
+
+    def test_every_link_reads_back_to_the_same_setup_under_every_default(self):
+        for defaults in (TOUCH, ROTATING, {"mode": "touch", "page": "week", "rotate": True,
+                                           "every": 12}):
+            for mode in ("touch", "static"):
+                for rotate in ("1", "0"):
+                    for every in ("12", "30", "99"):
+                        original, _ = pages.parse_setup(
+                            {"mode": mode, "rotate": rotate, "every": every, "page": "shopping"},
+                            defaults)
+                        again, _ = pages.parse_setup(
+                            pages.link_query(original, defaults), defaults)
+                        assert again.touch == original.touch and again.page == original.page
+                        assert again.rotate == original.rotate
+                        if original.rotate:
+                            assert again.interval == original.interval
+
+    def test_defaults_are_coerced_on_load(self):
+        from dinkydash import config as config_module
+        assert config_module.with_defaults({})["screen_defaults"] == {
+            "mode": "static", "page": "main", "rotate": False, "every": 30}
+        kept = config_module.with_defaults({"screen_defaults": {
+            "mode": "touch", "page": "week", "rotate": True, "every": 12}})["screen_defaults"]
+        assert kept == {"mode": "touch", "page": "week", "rotate": True, "every": 12}
+        for bad in ({"mode": "weird", "page": "nope", "rotate": "yes", "every": 2},
+                    {"every": True}, {"every": "30"}, {"every": 99999}, "text", ["x"]):
+            assert config_module.with_defaults({"screen_defaults": bad})["screen_defaults"] == {
+                "mode": "static", "page": "main", "rotate": False, "every": 30}
+        part = config_module.with_defaults({"screen_defaults": {"mode": "touch"}})
+        assert part["screen_defaults"]["mode"] == "touch" and part["screen_defaults"]["every"] == 30
